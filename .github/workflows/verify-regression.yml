@@ -1,0 +1,39 @@
+name: Regression tests
+on:
+  push:
+    branches: [test-cosmos-advance-read-region]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 8
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.x'
+          cache: false
+      - name: Reproduce on upstream
+        run: |
+          git restore --source=114e3a028877606bc5dc5fb077d9d020ab9e6484 -- sdk/data/azcosmos/cosmos_client_retry_policy.go
+          if go -C sdk/data/azcosmos/ test -run '^TestReadAttemptTimeoutAdvancesPreferredRegion$' . > /tmp/before.log 2>&1; then echo "Already passes on upstream"; exit 1; fi
+          tail -55 /tmp/before.log
+          grep -F -- '--- FAIL: TestReadAttemptTimeoutAdvancesPreferredRegion' /tmp/before.log
+          git restore --source=HEAD -- sdk/data/azcosmos/cosmos_client_retry_policy.go
+      - name: Test the change
+        run: |
+          go -C sdk/data/azcosmos/ test -run '^TestReadAttemptTimeoutAdvancesPreferredRegion$' .
+      - name: Verify project
+        run: |
+          git diff --check 114e3a028877606bc5dc5fb077d9d020ab9e6484 HEAD -- sdk/data/azcosmos/cosmos_client_retry_policy.go sdk/data/azcosmos/cosmos_client_retry_policy_test.go sdk/data/azcosmos/CHANGELOG.md
+          cd sdk/data/azcosmos/
+          gofmt -d cosmos_client_retry_policy{,_test}.go
+          test -z "$(gofmt -l cosmos_client_retry_policy{,_test}.go)"
+          go test -race -count=20 -run '^TestReadAttemptTimeoutAdvancesPreferredRegion$' .
+          go test -race -run '^TestReadAttemptTimeout' .
+          go test -short ./...
+          go vet ./...

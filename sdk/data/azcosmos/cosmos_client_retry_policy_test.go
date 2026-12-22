@@ -2388,14 +2388,12 @@ func TestReadAttemptTimeoutCrossRegionWait(t *testing.T) {
 			require.NoError(t, err)
 			_, err = container.ReadItem(context.Background(), NewPartitionKeyString("pk"), "item", nil)
 			require.NoError(t, err)
-			lastHost := "region-a.test"
 			if notSent {
-				lastHost = "region-b.test"
 				assert.Len(t, lc.locationUnavailabilityInfoMap, 1, "the existing cache demotion must survive an outer retry")
 			} else {
 				assert.Empty(t, lc.locationUnavailabilityInfoMap)
 			}
-			assert.Equal(t, []string{"region-a.test", "region-a.test", "region-a.test", "region-a.test", lastHost}, routing.seenHosts)
+			assert.Equal(t, []string{"region-a.test", "region-a.test", "region-a.test", "region-a.test", "region-b.test"}, routing.seenHosts)
 			require.Len(t, verifier.requests, 2)
 			assert.Equal(t, retryContext{}, *verifier.requests[1].retryContext)
 		})

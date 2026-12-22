@@ -247,7 +247,11 @@ func (p *clientRetryPolicy) Do(req *policy.Request) (*http.Response, error) {
 					// The internal retry wait may have been interrupted by context expiry.
 					// Let azcore decide whether another read attempt is allowed.
 					if !o.isWriteOperation {
-						p.saveNextReadRegion(req, locationIndex)
+						// A demoted endpoint already moved to the tail. In that
+						// case the next region is now at the head of the list.
+						if !retryContext.resolveFromHead {
+							p.saveNextReadRegion(req, locationIndex)
+						}
 						return nil, errRetry
 					}
 					return nil, errorinfo.NonRetriableError(errRetry)

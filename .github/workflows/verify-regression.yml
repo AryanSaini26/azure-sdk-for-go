@@ -1,0 +1,39 @@
+name: Regression tests
+on:
+  push:
+    branches: [test-cosmos-bootstrap-backoff]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 8
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.x'
+          cache: false
+      - name: Reproduce on upstream
+        run: |
+          git restore --source=114e3a028877606bc5dc5fb077d9d020ab9e6484 -- sdk/data/azcosmos/cosmos_global_endpoint_manager.go
+          if go -C sdk/data/azcosmos/ test -run '^TestGEMBootstrapBackoff$' . > /tmp/before.log 2>&1; then echo "Already passes on upstream"; exit 1; fi
+          tail -55 /tmp/before.log
+          grep -F -- '--- FAIL: TestGEMBootstrapBackoff' /tmp/before.log
+          git restore --source=HEAD -- sdk/data/azcosmos/cosmos_global_endpoint_manager.go
+      - name: Test the change
+        run: |
+          go -C sdk/data/azcosmos/ test -run '^TestGEMBootstrapBackoff$' .
+      - name: Verify project
+        run: |
+          git diff --check 114e3a028877606bc5dc5fb077d9d020ab9e6484 HEAD -- sdk/data/azcosmos/cosmos_global_endpoint_manager.go sdk/data/azcosmos/cosmos_dbaccount_refresh_test.go sdk/data/azcosmos/CHANGELOG.md
+          cd sdk/data/azcosmos/
+          gofmt -d cosmos_global_endpoint_manager.go cosmos_dbaccount_refresh_test.go
+          test -z "$(gofmt -l cosmos_global_endpoint_manager.go cosmos_dbaccount_refresh_test.go)"
+          go test -race -count=50 -run '^TestGEMBootstrapBackoff$' .
+          go test -race -run 'Test(Fix1|Fix4|Fix7|Regression_.*GEM|GlobalEndpointManager)' .
+          go test -short ./...
+          go vet ./...

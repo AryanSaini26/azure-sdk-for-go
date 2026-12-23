@@ -1,0 +1,25 @@
+name: Verify test-baseline-receiver-cancel
+on:
+  push:
+    branches: [test-baseline-receiver-cancel]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    defaults:
+      run:
+        working-directory: sdk/messaging/azservicebus
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 12
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.x'
+          cache: false
+      - name: Check original receiver without patch
+        run: |
+          go test -race -run '^TestReceiver_ReceiveMessages_SomeMessagesAndCancelled$/^peekLock$' -count=20 .

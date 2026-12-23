@@ -1,0 +1,39 @@
+name: Verify test-retry-servicebus-session-attach
+on:
+  push:
+    branches: [test-retry-servicebus-session-attach]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    defaults:
+      run:
+        working-directory: sdk/messaging/azservicebus
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 12
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.x'
+          cache: false
+      - name: Reproduce with the original client
+        run: |
+          git restore --source=9c1eb7301b48eecaa80777b7a870722bd7922d0a -- session_receiver.go
+          if go test -run '^TestAcceptNextSessionConnectionRetry$' . >/tmp/base.log 2>&1; then exit 1; fi
+          tail -32 /tmp/base.log
+          grep -F 'FAIL: TestAcceptNextSessionConnectionRetry/recovered_connection' /tmp/base.log
+          git restore --source=HEAD -- session_receiver.go
+      - name: Test the fix under race detection
+        run: |
+          git diff --check 9c1eb7301b48eecaa80777b7a870722bd7922d0a HEAD -- .
+          gofmt -d session_receiver{,_unit_test}.go
+          test -z "$(gofmt -l session_receiver{,_unit_test}.go)"
+          go test -race -run '^TestAcceptNextSessionConnectionRetry$' -count=100 .
+      - name: Test entire Service Bus module
+        run: |
+          go test -race ./...
+          go vet ./...

@@ -1,0 +1,51 @@
+name: Regression verification
+on:
+  push:
+    branches: [verify-fix-eventhubs-partition-replacement]
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        go: ['1.26.x', '1.27.x']
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          fetch-depth: 4
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '${{ matrix.go }}'
+          cache: false
+      - name: Reproduce failure on upstream
+        run: |
+          cd sdk/messaging/azeventhubs/
+          cp processor.go /tmp/patched.go
+          git show 9c1eb7301b48eecaa80777b7a870722bd7922d0a:sdk/messaging/azeventhubs/processor.go > processor.go
+          if go test -v -count=1 -race -run '^TestUnit_Processor_addPartitionClient$/^CloseAfterReplacement$' . >/tmp/before 2>&1; then tail -30 /tmp/before; exit 1; fi
+          tail -23 /tmp/before
+          grep -Fq -- '--- FAIL: TestUnit_Processor_addPartitionClient/CloseAfterReplacement' /tmp/before
+          cp /tmp/patched.go processor.go
+          git diff --exit-code
+      - name: Repeat regression under race detector
+        run: |
+          cd sdk/messaging/azeventhubs/
+          go test -count=20 -race -run '^TestUnit_Processor_addPartitionClient$/^CloseAfterReplacement$' .
+      - name: Module race suite
+        run: |
+          cd sdk/messaging/azeventhubs/
+          go test -v -count=1 -race ./... >/tmp/full 2>&1 || { grep -B4 -A4 -E 'FAIL|panic:|WARNING: DATA RACE|^# ' /tmp/full | cut -c1-200 | head -70; tail -10 /tmp/full; exit 1; }
+          grep '^ok' /tmp/full
+          grep -c -- '--- PASS:' /tmp/full
+          grep -c -- '--- SKIP:' /tmp/full || true
+      - name: Vet and formatting
+        run: |
+          cd sdk/messaging/azeventhubs/
+          go vet ./...
+          files="processor.go processor_unit_test.go"
+          gofmt -d $files | head -55
+          test -z "$(gofmt -l $files)"

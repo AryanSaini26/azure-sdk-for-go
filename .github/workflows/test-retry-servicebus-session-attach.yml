@@ -35,5 +35,6 @@ jobs:
           go test -race -run '^TestAcceptNextSessionConnectionRetry$' -count=100 .
       - name: Test entire Service Bus module
         run: |
-          go test -race ./...
+          go test -race -json ./... > /tmp/bus.json || { grep -E '"Action":"fail"|--- FAIL|panic:|build failed' /tmp/bus.json | tail -30; exit 1; }
+          python3 -c 'import collections,json; print(collections.Counter(e["Action"] for e in map(json.loads, open("/tmp/bus.json")) if "Test" in e and e["Action"] in ("pass","skip","fail")))'
           go vet ./...

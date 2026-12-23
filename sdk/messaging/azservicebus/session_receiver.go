@@ -322,8 +322,8 @@ func (sr *SessionReceiver) RenewSessionLock(ctx context.Context, options *RenewS
 // init ensures the link was created, guaranteeing that we get our expected session lock.
 func (sr *SessionReceiver) init(ctx context.Context) error {
 	// Claim negotiation can replace a closed connection and still return its
-	// error. Retry the attach on that connection, but preserve the broker's
-	// no-session timeout and never retry after newLink accepted a session.
+	// error. Retry only connection failures before the session is accepted.
+	// newLink replaces the ID pointer on acceptance, even for a named session.
 	requested := sr.sessionID
 	err := utils.Retry(ctx, EventReceiver, "AcceptSession", func(ctx context.Context, _ *utils.RetryFnArgs) error {
 		_, err := sr.inner.amqpLinks.Get(ctx)

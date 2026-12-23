@@ -71,6 +71,7 @@ func TestCalculateAcceptNextSessionTimeout(t *testing.T) {
 type sessionRetryNamespace struct {
 	internal.FakeNS
 	claimErr error
+	rpcErr   error
 }
 
 func (ns *sessionRetryNamespace) NegotiateClaim(ctx context.Context, path string) (context.CancelFunc, <-chan struct{}, error) {
@@ -80,6 +81,10 @@ func (ns *sessionRetryNamespace) NegotiateClaim(ctx context.Context, path string
 		return nil, nil, err
 	}
 	return ns.FakeNS.NegotiateClaim(ctx, path)
+}
+
+func (ns *sessionRetryNamespace) NewRPCLink(ctx context.Context, path string) (amqpwrap.RPCLink, uint64, error) {
+	return nil, 0, ns.rpcErr
 }
 
 type sessionRetryReceiver struct{ internal.FakeAMQPReceiver }
@@ -92,16 +97,18 @@ func TestAcceptNextSessionConnectionRetry(t *testing.T) {
 		name       string
 		claimErr   error
 		attachErr  error
+		rpcErr     error
 		maxRetries int32
 		wantCode   Code
 	}{
-		{"recovered connection", &amqp.ConnError{}, nil, 1, ""},
-		{"retries disabled", &amqp.ConnError{}, nil, -1, CodeConnectionLost},
-		{"retry exhausted", &amqp.ConnError{}, &amqp.ConnError{}, 1, CodeConnectionLost},
-		{"no available session", nil, &amqp.Error{Condition: "com.microsoft:timeout"}, 1, CodeTimeout},
+		{name: "recovered connection", claimErr: &amqp.ConnError{}, maxRetries: 1},
+		{name: "retries disabled", claimErr: &amqp.ConnError{}, maxRetries: -1, wantCode: CodeConnectionLost},
+		{name: "retry exhausted", claimErr: &amqp.ConnError{}, attachErr: &amqp.ConnError{}, maxRetries: 1, wantCode: CodeConnectionLost},
+		{name: "no available session", attachErr: &amqp.Error{Condition: "com.microsoft:timeout"}, maxRetries: 1, wantCode: CodeTimeout},
+		{name: "already accepted", rpcErr: &amqp.ConnError{}, maxRetries: 1, wantCode: CodeConnectionLost},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			ns := &sessionRetryNamespace{claimErr: tc.claimErr}
+			ns := &sessionRetryNamespace{claimErr: tc.claimErr, rpcErr: tc.rpcErr}
 			attaches := 0
 			ns.Session = &internal.FakeAMQPSession{
 				NewReceiverFn: func(context.Context, string, *amqp.ReceiverOptions) (amqpwrap.AMQPReceiverCloser, error) {

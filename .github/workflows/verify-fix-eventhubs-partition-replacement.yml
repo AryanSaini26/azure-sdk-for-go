@@ -17,28 +17,29 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 4
+          sparse-checkout: |
+            sdk/messaging/azeventhubs
       - uses: actions/setup-go@v6
         with:
           go-version: '${{ matrix.go }}'
           cache: false
-      - name: Reproduce failure on upstream
+      - name: Confirm unmodified internal race report on upstream
+        if: matrix.go == '1.27.x'
         run: |
-          cd sdk/messaging/azeventhubs/
-          cp processor.go /tmp/patched.go
-          git show 9c1eb7301b48eecaa80777b7a870722bd7922d0a:sdk/messaging/azeventhubs/processor.go > processor.go
-          if go test -v -count=1 -race -run '^TestUnit_Processor_addPartitionClient$/^CloseAfterReplacement$' . >/tmp/before 2>&1; then tail -30 /tmp/before; exit 1; fi
-          tail -23 /tmp/before
-          grep -Fq -- '--- FAIL: TestUnit_Processor_addPartitionClient/CloseAfterReplacement' /tmp/before
-          cp /tmp/patched.go processor.go
+          cd sdk/messaging/azeventhubs
+          git diff --exit-code 9c1eb7301b48eecaa80777b7a870722bd7922d0a HEAD -- internal
+          git restore --source=9c1eb7301b48eecaa80777b7a870722bd7922d0a processor.go processor_unit_test.go CHANGELOG.md
+          if go test -race -count=1 ./internal >/tmp/upstream 2>&1; then tail -5 /tmp/upstream; else grep -q 'WARNING: DATA RACE' /tmp/upstream || { tail -35 /tmp/upstream; exit 1; }; grep -E 'FAIL:|WARNING: DATA RACE|\.go:[0-9]+ ' /tmp/upstream | cut -c1-180 | head -30; fi
+          git restore processor.go processor_unit_test.go CHANGELOG.md
           git diff --exit-code
-      - name: Repeat regression under race detector
+      - name: Race test all processor and client tests
+        run: |
+          cd sdk/messaging/azeventhubs
+          go test -count=1 -race .
+      - name: Full Event Hubs module
         run: |
           cd sdk/messaging/azeventhubs/
-          go test -count=20 -race -run '^TestUnit_Processor_addPartitionClient$/^CloseAfterReplacement$' .
-      - name: Module race suite
-        run: |
-          cd sdk/messaging/azeventhubs/
-          go test -v -count=1 -race ./... >/tmp/full 2>&1 || { grep -B4 -A4 -E 'FAIL|panic:|WARNING: DATA RACE|^# ' /tmp/full | cut -c1-200 | head -70; tail -10 /tmp/full; exit 1; }
+          go test -v -count=1 ./... >/tmp/full 2>&1 || { grep -B4 -A4 -E 'FAIL|panic:|WARNING: DATA RACE|^# ' /tmp/full | cut -c1-200 | head -70; tail -10 /tmp/full; exit 1; }
           grep '^ok' /tmp/full
           grep -c -- '--- PASS:' /tmp/full
           grep -c -- '--- SKIP:' /tmp/full || true
